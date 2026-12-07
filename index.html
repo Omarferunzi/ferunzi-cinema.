@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>Ferunzi Cinema</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <button id="menuButton" class="icon-button" aria-label="Toggle navigation">☰</button>
+    <h1>Ferunzi Cinema</h1>
+    <button id="backupButton" class="backup-button" type="button">Backup</button>
+  </header>
+
+  <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+    <nav>
+      <button class="nav-button active" data-view="slate">Production slate</button>
+      <button class="nav-button" data-view="assets">Assets</button>
+      <button class="nav-button" data-view="3d">3D production</button>
+    </nav>
+  </aside>
+
+  <main>
+    <section id="slateView" class="view active" aria-labelledby="slateHeading">
+      <div class="toolbar">
+        <div>
+          <p class="eyebrow">Workspace</p>
+          <h2 id="slateHeading">Production slate</h2>
+        </div>
+        <button id="newProjectButton" class="primary-button" type="button">New project</button>
+      </div>
+      <label class="search-field">
+        <span>Search projects</span>
+        <input id="projectSearch" type="search" placeholder="Title, director or format">
+      </label>
+      <div id="projectList" class="card-list"></div>
+    </section>
+
+    <section id="assetsView" class="view" aria-labelledby="assetsHeading">
+      <div class="toolbar">
+        <div><p class="eyebrow">IndexedDB catalogue</p><h2 id="assetsHeading">Production assets</h2></div>
+        <label class="primary-button file-button">Import assets<input id="assetInput" type="file" multiple accept=".glb,.gltf,.png,.jpg,.jpeg,.webp,.gif,.svg,.mp3,.wav,.m4a,.mp4,.webm,.mov,.pdf,.txt,.json,.fbx,.obj,.usdz"></label>
+      </div>
+      <div id="assetList" class="card-list"></div>
+    </section>
+
+    <section id="3dView" class="view" aria-labelledby="3dHeading">
+      <p class="eyebrow">Separate production module</p>
+      <h2 id="3dHeading">3D production</h2>
+      <div class="notice"><strong>Preview status:</strong> this foundation catalogues characters, scenes and animation assets. Browser rendering and Unreal Engine production will be added through a separate module; Unreal Engine does not run inside ordinary Android browsers.</div>
+      <div id="3dAssetList" class="card-list"></div>
+    </section>
+  </main>
+
+  <dialog id="projectDialog">
+    <form id="projectForm" method="dialog">
+      <h2 id="projectDialogTitle">New project</h2>
+      <input id="projectId" type="hidden">
+      <label>Title<input id="projectTitle" required maxlength="120"></label>
+      <label>Format
+        <select id="projectType" required>
+          <option value="film">Feature film</option>
+          <option value="series">Series</option>
+        </select>
+      </label>
+      <label id="durationLabel">Running time (minutes)<input id="projectDuration" type="number" min="1" step="1" required></label>
+      <label id="episodesLabel" hidden>Episode count<input id="projectEpisodes" type="number" min="1" step="1"></label>
+      <label>Director<input id="projectDirector" maxlength="120"></label>
+      <label>Status
+        <select id="projectStatus">
+          <option>Development</option><option>Pre-production</option><option>Production</option><option>Post-production</option><option>Completed</option>
+        </select>
+      </label>
+      <label>Progress (%)<input id="projectProgress" type="number" min="0" max="100" step="1" value="0"></label>
+      <div class="dialog-actions"><button id="cancelProject" type="button">Cancel</button><button class="primary-button" type="submit">Save project</button></div>
+    </form>
+  </dialog>
+
+  <input id="restoreInput" type="file" accept="application/json,.json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
