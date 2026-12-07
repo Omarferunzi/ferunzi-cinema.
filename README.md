@@ -1,35 +1,30 @@
 # ferunzi-cinema.
-ferunzi-cinema — Zero-cost portable edition
-A mobile-first, offline-capable production workspace designed for Android browsers. This edition is plain HTML, CSS and JavaScript: no build step, API keys, paid services, accounts, analytics or backend.
 
-Included in this milestone
-Create and manage feature-film and series production records.
-Enforce Ferunzi's rules: films 40+ minutes; series episodes 25+ minutes; series 6+ episodes.
-Search the production slate and update production status/progress.
-Import and catalogue local production assets in IndexedDB (including GLB/glTF, images, audio, video and documents).
-Export a full JSON backup including imported file data; restore a backup on this or another browser.
-Installable PWA manifest and service worker for offline app-shell use.
-Responsive interface for phone and desktop.
-Open in a browser
-Extract the ZIP and serve this folder from a local static web server or any HTTPS static host. index.html can be viewed directly for basic browser use, but browser security rules prevent service-worker registration and PWA installation from a file:// address.
+Ferunzi Cinema is a mobile-first, offline-capable production workspace for Android browsers. It uses plain HTML, CSS and JavaScript with no build step, backend, accounts, analytics, paid APIs or remote runtime dependencies.
 
-Install on Android
-Put the folder on a static HTTPS host you control or use a free static-hosting option. There are no hosting fees in this source package; an external host is optional and has its own terms/limits.
-Open the HTTPS address in Chrome on Android.
-Open Chrome's menu and choose Install app or Add to Home screen when offered.
-Open ferunzi-cinema from the home screen. After the first successful load, the app shell can open offline.
-PWA installation requires HTTPS (or localhost). This package does not silently deploy or upload your files anywhere.
+## Included foundation
 
-Local data and backups
-Projects are saved in this browser's local storage. Asset file bytes are saved in IndexedDB. Browser data can be cleared by Android storage cleanup, browser settings, or uninstalling the browser; export backups regularly and store them outside the browser. Backups can be large because they include imported assets.
+- Create and manage feature-film and series project records. Feature films require a runtime of at least 40 minutes; series require episodes of at least 25 minutes and at least 6 episodes.
+- Search the production slate; edit status and progress; delete projects.
+- Import and catalogue local production assets in IndexedDB, including GLB/glTF, images, audio, video and documents. Asset bytes remain on this browser/device. The 3D view is an asset catalogue, not a model renderer or Unreal Editor.
+- Export a versioned JSON backup including imported file bytes; restore it on this or another browser. Restore replaces current local workspace data only after confirmation. Backup/restore supports up to 250 MB of raw imported asset data; JSON encoding adds overhead. Keep backups outside the browser.
+- PWA manifest and service worker for app-shell use offline after a successful online load. The app must be served from HTTPS or localhost for service workers and installation.
+- Responsive phone and desktop UI; no external fonts or libraries.
 
-Tap Backup to export a complete backup. Long-press Backup on touch devices (or right-click on desktop) to select a backup JSON file for restore. Restore replaces the current local workspace after confirmation.
+## Run and install
 
-Current limitations
-This is the offline foundation milestone, not the complete 3D production suite. It catalogues GLB/glTF and other assets but does not yet render imported 3D models, provide a full animation timeline, or render/export finished films. Those capabilities should be added in later, phone-tested milestones using locally bundled open-source libraries and no remote paid APIs.
+Serve the repository directory from a local static web server or HTTPS static host. Open `index.html` directly for basic project UI, but `file://` does not allow PWA service-worker registration and may restrict IndexedDB behavior. On Android Chrome, open the HTTPS URL, load the application once while online, then use the browser menu to install/add it when offered. Offline operation covers the cached application shell and browser-local data, not a server.
 
-Cost and licensing
-No paid APIs or external fonts are used.
-No backend, account, analytics, subscription, or API credential is required.
-You are responsible for checking licences and usage rights for every imported model, texture, sound and video.
-This project is provided as a portable starting point; external hosting, if chosen, is governed by that provider's current terms.
+## Local storage and backups
+
+Project records are stored in this browser's localStorage. Asset metadata and file blobs are stored in IndexedDB. Browser cleanup, clearing site data, or uninstalling the browser can erase local work. Tap **Backup** to export a full JSON backup. Long-press **Backup** on touch devices or right-click on desktop to choose a backup file to restore. A restore replaces current local projects and assets after confirmation.
+
+The `window.FerunziAssets` read-only interface exposes `list()` and `getFile(id)` for future locally bundled 3D tooling. The web application does not run Unreal Engine. A later Unreal workflow should exchange an explicit, versioned project/scene package rather than assume live browser-to-editor integration.
+
+## Limitations
+
+This is the offline foundation, not a full 3D production suite. It catalogues model assets but does not render them, provide an animation timeline, or render finished films. Browser and Android behavior must be tested on target devices; this repository change cannot simulate physical Android testing.
+
+## Licensing
+
+You are responsible for checking licences and usage rights for imported assets. If you choose an external static host, that provider's terms and limits apply.
