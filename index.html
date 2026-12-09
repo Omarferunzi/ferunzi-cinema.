@@ -26,16 +26,10 @@
   <main>
     <section id="slateView" class="view active" aria-labelledby="slateHeading">
       <div class="toolbar">
-        <div>
-          <p class="eyebrow">Workspace</p>
-          <h2 id="slateHeading">Production slate</h2>
-        </div>
+        <div><p class="eyebrow">Workspace</p><h2 id="slateHeading">Production slate</h2></div>
         <button id="newProjectButton" class="primary-button" type="button">New project</button>
       </div>
-      <label class="search-field">
-        <span>Search projects</span>
-        <input id="projectSearch" type="search" placeholder="Title, director or format">
-      </label>
+      <label class="search-field"><span>Search projects</span><input id="projectSearch" type="search" placeholder="Title, director or format"></label>
       <div id="projectList" class="card-list"></div>
     </section>
 
@@ -60,20 +54,11 @@
       <h2 id="projectDialogTitle">New project</h2>
       <input id="projectId" type="hidden">
       <label>Title<input id="projectTitle" required maxlength="120"></label>
-      <label>Format
-        <select id="projectType" required>
-          <option value="film">Feature film</option>
-          <option value="series">Series</option>
-        </select>
-      </label>
+      <label>Format<select id="projectType" required><option value="film">Feature film</option><option value="series">Series</option></select></label>
       <label id="durationLabel">Running time (minutes)<input id="projectDuration" type="number" min="1" step="1" required></label>
       <label id="episodesLabel" hidden>Episode count<input id="projectEpisodes" type="number" min="1" step="1"></label>
       <label>Director<input id="projectDirector" maxlength="120"></label>
-      <label>Status
-        <select id="projectStatus">
-          <option>Development</option><option>Pre-production</option><option>Production</option><option>Post-production</option><option>Completed</option>
-        </select>
-      </label>
+      <label>Status<select id="projectStatus"><option>Development</option><option>Pre-production</option><option>Production</option><option>Post-production</option><option>Completed</option></select></label>
       <label>Progress (%)<input id="projectProgress" type="number" min="0" max="100" step="1" value="0"></label>
       <div class="dialog-actions"><button id="cancelProject" type="button">Cancel</button><button class="primary-button" type="submit">Save project</button></div>
     </form>
@@ -82,5 +67,6 @@
   <input id="restoreInput" type="file" accept="application/json,.json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js" defer></script>
+  <script src="production.js" defer></script>
 </body>
 </html>

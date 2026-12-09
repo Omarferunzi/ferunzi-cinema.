@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ferunzi-cinema-v2';
-const APP_SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest'];
+const CACHE_NAME = 'ferunzi-cinema-v3';
+const APP_SHELL = ['./', './index.html', './styles.css', './app.js', './production.js', './production.css', './manifest.webmanifest'];
 const OWN_ORIGIN = self.location.origin;
 
 self.addEventListener('install', event => {
