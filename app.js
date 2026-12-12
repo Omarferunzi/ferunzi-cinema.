@@ -335,6 +335,7 @@
     document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === `${name}View`));
     document.querySelectorAll('.nav-button').forEach(button => button.classList.toggle('active', button.dataset.view === name));
     $('sidebar').classList.remove('open');
+    window.dispatchEvent(new CustomEvent('ferunzi:view-changed', { detail: { name } }));
   }
 
   function bindEvents() {

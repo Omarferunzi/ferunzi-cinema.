@@ -7,6 +7,7 @@
   <title>Ferunzi Cinema</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="production.css">
 </head>
 <body>
   <header class="app-header">
@@ -42,9 +43,28 @@
     </section>
 
     <section id="3dView" class="view" aria-labelledby="3dHeading">
-      <p class="eyebrow">Separate production module</p>
-      <h2 id="3dHeading">3D production</h2>
-      <div class="notice"><strong>Preview status:</strong> this foundation catalogues characters, scenes and animation assets. Browser rendering and Unreal Engine production will be added through a separate module; Unreal Engine does not run inside ordinary Android browsers.</div>
+      <div class="toolbar">
+        <div><p class="eyebrow">Local GLB/glTF preview</p><h2 id="3dHeading">3D production</h2></div>
+      </div>
+      <div class="fc-3d-layout">
+        <div class="fc-card fc-3d-stage">
+          <canvas id="fc3dCanvas" aria-label="Interactive 3D model preview"></canvas>
+          <div class="fc-3d-status" id="fc3dStatus" role="status">Select an imported 3D asset to preview.</div>
+        </div>
+        <aside class="fc-card fc-3d-controls">
+          <label class="fc-field">Model<select id="fc3dModelSelect"><option value="">No 3D assets imported</option></select></label>
+          <button id="fc3dLoad" class="fc-primary" type="button" disabled>Load model</button>
+          <div class="fc-control-heading">Camera</div>
+          <div class="fc-3d-button-grid">
+            <button type="button" data-camera-preset="front">Front</button>
+            <button type="button" data-camera-preset="side">Side</button>
+            <button type="button" data-camera-preset="top">Top</button>
+            <button type="button" data-camera-preset="reset">Fit model</button>
+          </div>
+          <label class="fc-field">Lighting<select id="fc3dLighting"><option value="studio">Studio</option><option value="day">Daylight</option><option value="night">Night</option></select></label>
+          <p class="fc-help">Drag to orbit and pinch or scroll to zoom. GLB/glTF files remain in the existing local asset database; this preview creates no copy or second database.</p>
+        </aside>
+      </div>
       <div id="3dAssetList" class="card-list"></div>
     </section>
   </main>
@@ -69,5 +89,6 @@
   <script src="app.js" defer></script>
   <script src="production.js" defer></script>
   <script src="workspace-asset-refresh.js" defer></script>
+  <script type="module" src="3d-preview.js"></script>
 </body>
 </html>
