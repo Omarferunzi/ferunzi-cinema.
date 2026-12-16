@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
+import { fitModelToPreview } from './3d-preview-fit.js';
 
 (() => {
   'use strict';
@@ -12,14 +13,14 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     controls: null,
     model: null,
     grid: null,
+    floor: null,
     hemi: null,
     key: null,
     fill: null,
     resizeObserver: null,
     assets: [],
     objectUrl: '',
-    animationFrame: 0,
-    modelBounds: null
+    animationFrame: 0
   };
 
   const $ = (id) => document.getElementById(id);
@@ -96,15 +97,15 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     state.fill.position.set(-7, 4, -5);
     state.scene.add(state.fill);
 
-    const floor = new THREE.Mesh(
+    state.floor = new THREE.Mesh(
       new THREE.PlaneGeometry(20, 20),
       new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9, metalness: 0 })
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.02;
-    floor.receiveShadow = true;
-    floor.name = 'Ferunzi preview floor';
-    state.scene.add(floor);
+    state.floor.rotation.x = -Math.PI / 2;
+    state.floor.position.y = -0.02;
+    state.floor.receiveShadow = true;
+    state.floor.name = 'Ferunzi preview floor';
+    state.scene.add(state.floor);
 
     resizeRenderer();
     state.resizeObserver = new ResizeObserver(resizeRenderer);
@@ -170,33 +171,8 @@ import { OrbitControls } from './vendor/OrbitControls.js';
     }
   }
 
-  function getModelBounds(object) {
-    const bounds = new THREE.Box3().setFromObject(object);
-    if (!Number.isFinite(bounds.min.x) || bounds.isEmpty()) return null;
-    return bounds;
-  }
-
   function fitCameraToObject(object) {
-    const bounds = getModelBounds(object);
-    if (!bounds) return;
-    state.modelBounds = bounds;
-    const size = bounds.getSize(new THREE.Vector3());
-    const center = bounds.getCenter(new THREE.Vector3());
-    const maxSize = Math.max(size.x, size.y, size.z, 0.001);
-    const scale = 8 / maxSize;
-    object.scale.multiplyScalar(scale);
-
-    const scaledBounds = new THREE.Box3().setFromObject(object);
-    const scaledCenter = scaledBounds.getCenter(new THREE.Vector3());
-    const scaledSize = scaledBounds.getSize(new THREE.Vector3());
-    object.position.sub(scaledCenter);
-    const centeredBounds = new THREE.Box3().setFromObject(object);
-    state.grid.position.y = centeredBounds.min.y - 0.03;
-
-    const radius = Math.max(scaledSize.x, scaledSize.y, scaledSize.z) * 0.75 + 2;
-    state.camera.position.set(radius, radius * 0.72, radius);
-    state.controls.target.set(0, scaledSize.y * 0.25, 0);
-    state.controls.update();
+    fitModelToPreview(object, state);
   }
 
   async function loadSelectedModel() {
@@ -220,8 +196,10 @@ import { OrbitControls } from './vendor/OrbitControls.js';
         state.scene.remove(state.model);
         disposeObject(state.model);
       }
-      state.model = result.scene || result.scenes?.[0];
-      if (!state.model) throw new Error('The file did not contain a renderable scene.');
+      const loadedScene = result.scene || result.scenes?.[0];
+      if (!loadedScene) throw new Error('The file did not contain a renderable scene.');
+      state.model = new THREE.Group();
+      state.model.add(loadedScene);
       state.scene.add(state.model);
       state.model.traverse((node) => {
         if (node.isMesh) {
