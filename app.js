@@ -160,6 +160,7 @@
   async function refreshAssets() {
     state.assets = (await getAllAssets()).sort((a, b) => b.addedAt - a.addedAt);
     renderAssets();
+    window.dispatchEvent(new CustomEvent('ferunzi:assets-changed'));
   }
 
   function updateProjectFormFields() {
@@ -374,15 +375,15 @@
       const edit = event.target.closest('[data-edit-project]');
       const deleteProject = event.target.closest('[data-delete-project]');
       const download = event.target.closest('[data-download-asset]');
-      const deleteAsset = event.target.closest('[data-delete-asset]');
+      const deleteAssetButton = event.target.closest('[data-delete-asset]');
       if (edit) openProjectDialog(state.projects.find(project => project.id === edit.dataset.editProject));
       if (deleteProject && window.confirm('Delete this project?')) {
         try { saveProjects(state.projects.filter(project => project.id !== deleteProject.dataset.deleteProject)); renderProjects(); showToast('Project deleted.'); }
         catch (error) { console.error(error); showToast('Could not delete project.'); }
       }
       if (download) { try { await downloadAsset(download.dataset.downloadAsset); } catch (error) { console.error(error); showToast('Could not retrieve asset.'); } }
-      if (deleteAsset && window.confirm('Remove this asset from this browser?')) {
-        try { await deleteAsset(deleteAsset.dataset.deleteAsset); await refreshAssets(); showToast('Asset removed.'); }
+      if (deleteAssetButton && window.confirm('Remove this asset from this browser?')) {
+        try { await deleteAsset(deleteAssetButton.dataset.deleteAsset); await refreshAssets(); showToast('Asset removed.'); }
         catch (error) { console.error(error); showToast('Could not remove asset.'); }
       }
     });

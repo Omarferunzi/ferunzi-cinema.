@@ -248,6 +248,7 @@ import { fitModelToPreview } from './3d-preview-fit.js';
 
   function bindEvents() {
     $('fc3dLoad')?.addEventListener('click', loadSelectedModel);
+    window.addEventListener('ferunzi:assets-changed', refreshAssets);
     document.querySelectorAll('[data-camera-preset]').forEach((button) => {
       button.addEventListener('click', () => setCameraPreset(button.dataset.cameraPreset));
     });
