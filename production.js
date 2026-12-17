@@ -30,7 +30,7 @@
   ];
   const state = {
     store: loadStore(), projectId: '', tab: 'screenplay', toastTimer: 0,
-    canvasObserver: null, drag: null, resizeHandler: null
+    canvasObserver: null, drag: null, resizeHandler: null, sceneDocuments: null
   };
   const $ = (id) => document.getElementById(id);
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -54,7 +54,7 @@
     return {
       screenplay: { logline: '', premise: '', draft: '' },
       director: { audience: '', intent: '', visual: '', performance: '', sound: '', assumptions: '' },
-      shots: [], assets: [],
+      shots: [], assets: [], scenes: [],
       previs: { actors: [{ id: makeId(), label: 'Actor A', x: -2, y: 0, z: 0 }], camera: { x: 0, y: -7, z: 2.2 } },
       workflow: { steps: {} }
     };
@@ -80,6 +80,9 @@
       name: item.name.slice(0, 120), description: String(item.description ?? ''),
       locked: String(item.locked ?? ''), status: ['Candidate', 'Pending review', 'Approved'].includes(item.status) ? item.status : 'Candidate'
     })) : [];
+    base.scenes = state.sceneDocuments
+      ? state.sceneDocuments.normalizeSceneCollection(input.scenes)
+      : Array.isArray(input.scenes) ? input.scenes : [];
     const previs = input.previs && typeof input.previs === 'object' ? input.previs : {};
     base.previs.actors = Array.isArray(previs.actors) ? previs.actors.filter((actor) => actor && typeof actor === 'object').map((actor, index) => ({
       id: typeof actor.id === 'string' ? actor.id : makeId(),
@@ -113,6 +116,30 @@
       showToast('Could not save Film Workspace. Free browser storage or export your workspace backup.');
       return false;
     }
+  }
+
+  function installSceneWorkspaceApi() {
+    window.FerunziProductionScenes = Object.freeze({
+      getProjectId() { return state.projectId || 'local-draft'; },
+      listScenes() { return ensureWorkspace().scenes; },
+      listShots() { return ensureWorkspace().shots.map(({ id, label }) => ({ id, label })); },
+      saveScene(scene) {
+        const normalized = state.sceneDocuments.normalizeSceneDocument(scene);
+        const result = state.sceneDocuments.validateSceneDocument(normalized);
+        if (!result.valid) throw new TypeError(result.errors.join(' '));
+        const workspace = ensureWorkspace();
+        const index = workspace.scenes.findIndex((item) => item.id === normalized.id);
+        if (index < 0) workspace.scenes.push(normalized);
+        else workspace.scenes[index] = normalized;
+        return saveWorkspace();
+      },
+      removeScene(sceneId) {
+        const workspace = ensureWorkspace();
+        workspace.scenes = workspace.scenes.filter((scene) => scene.id !== sceneId);
+        return saveWorkspace();
+      }
+    });
+    window.dispatchEvent(new CustomEvent('ferunzi:production-scenes-ready'));
   }
 
   function showToast(message) {
@@ -616,7 +643,16 @@ python scripts/install_skill.py director-agent --platform codex</pre>
     event.preventDefault(); state.tab = TAB_DEFS[next][0]; render(); $(`fc-tab-${state.tab}`)?.focus();
   }
 
-  function boot() {
+  async function boot() {
+    try {
+      state.sceneDocuments = await import('./scene-document.js');
+      for (const [projectId, workspace] of Object.entries(state.store.workspaces)) {
+        state.store.workspaces[projectId] = normalizeWorkspace(workspace);
+      }
+      installSceneWorkspaceApi();
+    } catch (error) {
+      console.error('Scene document support could not be initialized.', error);
+    }
     installStylesheet();
     if (!installView()) return;
     const view = $('productionView');
