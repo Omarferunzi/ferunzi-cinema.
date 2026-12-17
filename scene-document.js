@@ -125,6 +125,11 @@ export function validateSceneDocument(scene) {
     if (!Number.isFinite(scene.camera.fov) || scene.camera.fov <= 0 || scene.camera.fov >= 180) {
       errors.push('Camera field of view must be between 0 and 180 degrees.');
     }
+    if (Array.isArray(scene.camera.position) && Array.isArray(scene.camera.target) &&
+      scene.camera.position.every(Number.isFinite) && scene.camera.target.every(Number.isFinite) &&
+      scene.camera.position.every((value, index) => value === scene.camera.target[index])) {
+      errors.push('Camera position and target must not be identical.');
+    }
   }
   return { valid: errors.length === 0, errors };
 }

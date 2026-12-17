@@ -42,6 +42,8 @@ import { loadModelAsset } from './scene-builder-core.js';
     selectedNodeId: '',
     productionScenes: null,
     sceneLoadToken: 0,
+    cameraSaveTimer: 0,
+    restoringCamera: false,
     animationFrame: 0
   };
 
@@ -106,6 +108,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     state.controls.screenSpacePanning = true;
     state.controls.touches.ONE = THREE.TOUCH.ROTATE;
     state.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    state.controls.addEventListener('change', scheduleSceneCameraSave);
 
     state.grid = new THREE.GridHelper(20, 20, 0x64748b, 0x334155);
     state.grid.position.y = -0.01;
@@ -169,6 +172,60 @@ import { loadModelAsset } from './scene-builder-core.js';
     state.scene.remove(state.model);
     disposeObject(state.model);
     state.model = null;
+  }
+
+  function captureSceneCamera() {
+    if (!state.sceneDocument || !state.camera || !state.controls) return;
+    state.sceneDocument.camera = {
+      ...state.sceneDocument.camera,
+      position: state.camera.position.toArray(),
+      target: state.controls.target.toArray(),
+      fov: state.camera.fov
+    };
+  }
+
+  function scheduleSceneCameraSave() {
+    if (state.restoringCamera || !state.sceneRoot?.visible || !state.sceneDocument) return;
+    clearTimeout(state.cameraSaveTimer);
+    state.cameraSaveTimer = setTimeout(() => {
+      state.cameraSaveTimer = 0;
+      if (saveSceneState()) setStatus('Scene composition saved on this device.');
+    }, 350);
+  }
+
+  function flushSceneCameraSave() {
+    if (!state.cameraSaveTimer) return;
+    clearTimeout(state.cameraSaveTimer);
+    state.cameraSaveTimer = 0;
+    saveSceneState();
+  }
+
+  function applySceneCamera(sceneDocument) {
+    if (!state.camera || !state.controls) return;
+    state.restoringCamera = true;
+    state.camera.position.fromArray(sceneDocument.camera.position);
+    state.controls.target.fromArray(sceneDocument.camera.target);
+    state.camera.fov = sceneDocument.camera.fov;
+    state.camera.updateProjectionMatrix();
+    state.controls.update();
+    state.restoringCamera = false;
+  }
+
+  function fitCameraToScene() {
+    const bounds = new THREE.Box3().setFromObject(state.sceneRoot);
+    if (bounds.isEmpty()) return;
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const radius = Math.max(size.length() / 2, 0.1);
+    const verticalFov = THREE.MathUtils.degToRad(state.camera.fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * state.camera.aspect);
+    const distance = radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2) * 1.2;
+    state.controls.target.copy(center);
+    state.camera.position.copy(center.clone().add(new THREE.Vector3(1, 0.72, 1).normalize().multiplyScalar(distance)));
+    state.camera.near = Math.max((distance - radius) * 0.1, 0.001);
+    state.camera.far = Math.max(distance + radius * 10, 100);
+    state.camera.updateProjectionMatrix();
+    state.controls.update();
   }
 
   async function refreshAssets() {
@@ -330,6 +387,7 @@ import { loadModelAsset } from './scene-builder-core.js';
   }
 
   async function renderSceneDocument(sceneDocument) {
+    if (state.cameraSaveTimer && sceneDocument?.id !== state.sceneDocument?.id) flushSceneCameraSave();
     if (!sceneDocument) {
       state.sceneLoadToken++;
       if (state.sceneRoot) {
@@ -366,7 +424,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     }
 
     state.sceneRoot.visible = true;
-    if (state.model) state.model.visible = false;
+    applySceneCamera(sceneDocument);
     for (const node of sceneDocument.nodes) {
       const object = new THREE.Group();
       object.name = node.name;
@@ -421,10 +479,12 @@ import { loadModelAsset } from './scene-builder-core.js';
     const sceneSelect = $('fcSceneSelect');
     const assetSelect = $('fcSceneAssetSelect');
     const shotSelect = $('fcSceneShotSelect');
+    const fovInput = $('fcSceneFov');
     const hierarchy = $('fcSceneHierarchy');
     const api = state.productionScenes;
     if (!sceneSelect || !assetSelect || !shotSelect || !hierarchy) return;
 
+    $('fcSceneProjectLabel').textContent = api?.getProjectName?.() || 'Film Workspace';
     const scenes = api ? api.listScenes() : [];
     const shots = api ? api.listShots() : [];
     const sceneId = state.sceneDocument?.id || '';
@@ -436,6 +496,9 @@ import { loadModelAsset } from './scene-builder-core.js';
       : '<option value="">No GLB/glTF assets imported</option>';
     $('fcSceneAddModel').disabled = !sceneId || !state.assets.length;
     $('fcSceneAddGroup').disabled = !sceneId;
+    fovInput.disabled = !sceneId;
+    fovInput.value = String(state.sceneDocument?.camera.fov || 42);
+    $('fcSceneFovValue').textContent = `${fovInput.value}°`;
     $('fcSceneShow').disabled = !sceneId;
     shotSelect.innerHTML = `<option value="">No shot linked</option>${shots.map((shot) => `<option value="${esc(shot.id)}"${shot.id === state.sceneDocument?.shotId ? ' selected' : ''}>${esc(shot.label || 'Untitled shot')}</option>`).join('')}`;
     if (!sceneId) {
@@ -509,6 +572,7 @@ import { loadModelAsset } from './scene-builder-core.js';
 
   function saveSceneState() {
     if (!state.sceneDocument || !state.productionScenes) return false;
+    captureSceneCamera();
     state.sceneDocument.updatedAt = new Date().toISOString();
     try {
       const saved = state.productionScenes.saveScene(state.sceneDocument);
@@ -609,6 +673,15 @@ import { loadModelAsset } from './scene-builder-core.js';
   }
 
   function onScenePropertyChange(event) {
+    if (event.target.id === 'fcSceneFov') {
+      if (!state.sceneDocument || !state.camera) return;
+      state.sceneDocument.camera.fov = Number(event.target.value);
+      state.camera.fov = state.sceneDocument.camera.fov;
+      state.camera.updateProjectionMatrix();
+      $('fcSceneFovValue').textContent = `${event.target.value}°`;
+      saveSceneState();
+      return;
+    }
     const nameInput = event.target.closest('[data-node-name]');
     if (nameInput) {
       const node = state.sceneDocument?.nodes.find((item) => item.id === nameInput.dataset.nodeName);
@@ -729,6 +802,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     if (preset === 'front') state.camera.position.set(target.x, target.y, target.z + distance);
     else if (preset === 'side') state.camera.position.set(target.x + distance, target.y, target.z);
     else if (preset === 'top') state.camera.position.set(target.x, target.y + distance, target.z + 0.01);
+    else if (state.sceneRoot?.visible && state.sceneDocument) fitCameraToScene();
     else if (state.model) fitCameraToObject(state.model);
     state.controls.update();
   }
@@ -761,13 +835,27 @@ import { loadModelAsset } from './scene-builder-core.js';
     $('fcSceneHierarchy')?.addEventListener('click', onSceneHierarchyClick);
     $('fcSceneProperties')?.addEventListener('change', onScenePropertyChange);
     $('fcSceneProperties')?.addEventListener('click', onScenePropertiesClick);
+    $('fcSceneFov')?.addEventListener('change', onScenePropertyChange);
     $('fc3dCanvas')?.addEventListener('click', onViewportSelect);
     $('fcSceneSelect')?.addEventListener('change', (event) => {
       const selected = state.productionScenes?.listScenes().find((scene) => scene.id === event.target.value);
       renderSceneDocument(selected || null);
     });
     $('fcSceneShow')?.addEventListener('click', () => renderSceneDocument(state.sceneDocument));
+    $('fcSceneShotSelect')?.addEventListener('change', (event) => {
+      if (!state.sceneDocument) return;
+      state.sceneDocument.shotId = event.target.value || null;
+      if (saveSceneState()) renderSceneBuilder();
+    });
+    $('fcSceneFov')?.addEventListener('input', (event) => {
+      $('fcSceneFovValue').textContent = `${event.target.value}°`;
+      if (state.sceneDocument && state.camera) {
+        state.camera.fov = Number(event.target.value);
+        state.camera.updateProjectionMatrix();
+      }
+    });
     window.addEventListener('ferunzi:production-scenes-ready', refreshSceneBuilder);
+    window.addEventListener('ferunzi:production-project-changing', flushSceneCameraSave);
     window.addEventListener('ferunzi:production-project-changed', () => {
       renderSceneDocument(null);
       state.selectedNodeId = '';
@@ -788,6 +876,10 @@ import { loadModelAsset } from './scene-builder-core.js';
         requestAnimationFrame(resizeRenderer);
       }
     });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushSceneCameraSave();
+    });
+    window.addEventListener('pagehide', flushSceneCameraSave);
   }
 
   function boot() {

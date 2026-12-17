@@ -48,6 +48,7 @@ test('scene documents serialize and restore stable scene, node, asset and shot I
   });
   scene.camera.position = [4, 5, 6];
   scene.camera.target = [0, 1, 0];
+  scene.camera.fov = 58;
 
   const restored = deserializeSceneDocument(serializeSceneDocument(scene));
   assert.equal(restored.id, 'scene-1');
@@ -56,6 +57,7 @@ test('scene documents serialize and restore stable scene, node, asset and shot I
   assert.equal(restored.nodes[0].assetId, 'asset-2');
   assert.equal(restored.nodes[0].visible, false);
   assert.deepEqual(restored.camera.position, [4, 5, 6]);
+  assert.equal(restored.camera.fov, 58);
 });
 
 test('scene validation rejects duplicate IDs, missing parents, cycles and invalid transforms', () => {

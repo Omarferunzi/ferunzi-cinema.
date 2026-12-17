@@ -47,7 +47,7 @@
         <div><p class="eyebrow">Local GLB/glTF preview</p><h2 id="3dHeading">3D production</h2></div>
       </div>
       <section class="fc-card fc-scene-editor" aria-labelledby="fcSceneHeading">
-        <div class="fc-section-heading"><div><h3 id="fcSceneHeading">Scene builder</h3><p class="fc-help">Scenes and transforms are saved with the current Film Workspace project. Model files stay in the existing local asset library.</p></div></div>
+        <div class="fc-section-heading"><div><h3 id="fcSceneHeading">Scene builder</h3><p class="fc-help">Project: <span id="fcSceneProjectLabel">Film Workspace</span>. Scenes and transforms are saved with this project; model files stay in the existing local asset library.</p></div></div>
         <div class="fc-scene-toolbar">
           <label class="fc-field">Scene<select id="fcSceneSelect" aria-label="Select scene"><option value="">No scenes yet</option></select></label>
           <button type="button" id="fcSceneNew" class="fc-primary">New scene</button>
@@ -56,6 +56,7 @@
           <button type="button" id="fcSceneAddModel" class="fc-primary" disabled>Add model</button>
           <button type="button" id="fcSceneAddGroup">Add group</button>
           <label class="fc-field">Storyboard shot<select id="fcSceneShotSelect"><option value="">No shot linked</option></select></label>
+          <label class="fc-field">Camera field of view <output id="fcSceneFovValue">42°</output><input id="fcSceneFov" type="range" min="20" max="100" step="1" value="42" aria-label="Scene camera field of view"></label>
         </div>
         <div class="fc-scene-layout">
           <section class="fc-card fc-scene-hierarchy" aria-labelledby="fcHierarchyHeading">

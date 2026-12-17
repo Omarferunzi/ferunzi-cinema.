@@ -121,6 +121,7 @@
   function installSceneWorkspaceApi() {
     window.FerunziProductionScenes = Object.freeze({
       getProjectId() { return state.projectId || 'local-draft'; },
+      getProjectName() { return projectName(); },
       listScenes() { return ensureWorkspace().scenes; },
       listShots() { return ensureWorkspace().shots.map(({ id, label }) => ({ id, label })); },
       saveScene(scene) {
@@ -206,6 +207,7 @@
     view.addEventListener('change', onChange);
     view.addEventListener('submit', onSubmit);
     $('productionProject').addEventListener('change', (event) => {
+      window.dispatchEvent(new CustomEvent('ferunzi:production-project-changing', { detail: { projectId: state.projectId } }));
       state.projectId = event.target.value;
       ensureWorkspace(); render();
       window.dispatchEvent(new CustomEvent('ferunzi:production-project-changed', { detail: { projectId: state.projectId } }));
