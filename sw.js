@@ -1,4 +1,4 @@
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `ferunzi-cinema-pwa:${SCOPE}::`;
 const CACHE_NAME = `${CACHE_PREFIX}v${CACHE_VERSION}`;

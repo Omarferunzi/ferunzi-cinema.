@@ -212,3 +212,22 @@ export function setSceneNodeVisibility(scene, nodeId, visible) {
   node.visible = visible === true;
   return true;
 }
+
+export function setSceneNodeTransform(scene, nodeId, transform, axis, value) {
+  const node = scene.nodes.find((item) => item.id === nodeId);
+  const index = typeof axis === 'number' ? axis : ['x', 'y', 'z'].indexOf(axis);
+  if (!node || !['position', 'rotation', 'scale'].includes(transform) || !Number.isInteger(index) || index < 0 || index > 2 || !Number.isFinite(value)) return false;
+  if (transform === 'scale' && value <= 0) return false;
+  node[transform][index] = value;
+  return true;
+}
+
+export function stepSceneNodeTransform(scene, nodeId, transform, axis, direction) {
+  const node = scene.nodes.find((item) => item.id === nodeId);
+  const index = typeof axis === 'number' ? axis : ['x', 'y', 'z'].indexOf(axis);
+  if (!node || !['position', 'rotation', 'scale'].includes(transform) || !Number.isInteger(index) || index < 0 || index > 2 || ![-1, 1].includes(direction)) return false;
+  const step = transform === 'position' ? 0.25 : transform === 'rotation' ? Math.PI / 12 : 0.1;
+  const next = node[transform][index] + step * direction;
+  node[transform][index] = transform === 'scale' ? Math.max(0.01, next) : next;
+  return true;
+}

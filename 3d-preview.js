@@ -9,7 +9,9 @@ import {
   deleteSceneSubtree,
   duplicateSceneSubtree,
   moveSceneNode as reorderSceneNode,
-  setSceneNodeVisibility
+  setSceneNodeTransform,
+  setSceneNodeVisibility,
+  stepSceneNodeTransform
 } from './scene-document.js';
 import { loadModelAsset } from './scene-builder-core.js';
 
@@ -36,6 +38,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     sceneDocument: null,
     renderedSceneDocument: null,
     renderedSceneId: '',
+    transformMode: 'position',
     selectedNodeId: '',
     productionScenes: null,
     sceneLoadToken: 0,
@@ -80,7 +83,7 @@ import { loadModelAsset } from './scene-builder-core.js';
       console.warn(error);
       return;
     }
-    state.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    state.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     state.renderer.outputColorSpace = THREE.SRGBColorSpace;
     state.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     state.renderer.toneMappingExposure = 1;
@@ -156,8 +159,16 @@ import { loadModelAsset } from './scene-builder-core.js';
 
   function animate() {
     state.animationFrame = requestAnimationFrame(animate);
+    if (!$('3dView')?.classList.contains('active')) return;
     if (state.controls) state.controls.update();
     if (state.renderer && state.scene && state.camera) state.renderer.render(state.scene, state.camera);
+  }
+
+  function disposeStandaloneModel() {
+    if (!state.model) return;
+    state.scene.remove(state.model);
+    disposeObject(state.model);
+    state.model = null;
   }
 
   async function refreshAssets() {
@@ -226,6 +237,12 @@ import { loadModelAsset } from './scene-builder-core.js';
       }
       const loadedScene = result.scene || result.scenes?.[0];
       if (!loadedScene) throw new Error('The file did not contain a renderable scene.');
+      if (state.renderedSceneDocument) {
+        clearSceneObjects();
+        state.renderedSceneDocument = null;
+        state.renderedSceneId = '';
+      }
+      disposeStandaloneModel();
       state.model = new THREE.Group();
       state.model.add(loadedScene);
       state.scene.add(state.model);
@@ -259,6 +276,12 @@ import { loadModelAsset } from './scene-builder-core.js';
           const result = await new GLTFLoader().loadAsync(url);
           const loadedScene = result.scene || result.scenes?.[0];
           if (!loadedScene) throw new Error('The file did not contain a renderable scene.');
+          loadedScene.traverse((node) => {
+            if (node.isMesh) {
+              node.castShadow = false;
+              node.receiveShadow = false;
+            }
+          });
           return loadedScene;
         } finally {
           URL.revokeObjectURL(url);
@@ -329,6 +352,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     initRenderer();
     if (!state.sceneRoot) return;
     const token = ++state.sceneLoadToken;
+    disposeStandaloneModel();
     clearSceneObjects();
     state.sceneDocument = sceneDocument;
     state.renderedSceneDocument = sceneDocument;
@@ -464,8 +488,22 @@ import { loadModelAsset } from './scene-builder-core.js';
       return;
     }
     const asset = node.type === 'model' ? findAsset(node.assetId) : null;
+    const axes = ['x', 'y', 'z'];
+    const values = node[state.transformMode].map((value) => state.transformMode === 'rotation'
+      ? (value * 180 / Math.PI).toFixed(1)
+      : Number(value).toFixed(2));
     target.innerHTML = `<p><strong>${esc(node.type === 'group' ? 'Group' : 'Model')}</strong>${node.type === 'model' ? ` · ${esc(asset?.name || 'Missing asset')}` : ''}</p>
       <label class="fc-field">Name<input type="text" maxlength="120" data-node-name="${esc(node.id)}" value="${esc(node.name)}"></label>
+      <div class="fc-transform-modes" role="group" aria-label="Transform mode">
+        ${[['position', 'Move'], ['rotation', 'Rotate'], ['scale', 'Scale']].map(([mode, label]) => `<button type="button" data-transform-mode="${mode}" aria-pressed="${state.transformMode === mode}">${label}</button>`).join('')}
+      </div>
+      <div class="fc-transform-axis-controls">${axes.map((axis, index) => `<div class="fc-transform-axis">
+        <strong>${axis.toUpperCase()}</strong>
+        <button type="button" data-transform-step="${state.transformMode}" data-axis="${axis}" data-direction="-1" aria-label="Decrease ${axis} ${state.transformMode}">−</button>
+        <input type="number" step="${state.transformMode === 'rotation' ? '1' : '0.1'}" inputmode="decimal" data-node-transform="${node.id}" data-transform="${state.transformMode}" data-axis="${axis}" value="${values[index]}" aria-label="${axis.toUpperCase()} ${state.transformMode}${state.transformMode === 'rotation' ? ' in degrees' : ''}">
+        <button type="button" data-transform-step="${state.transformMode}" data-axis="${axis}" data-direction="1" aria-label="Increase ${axis} ${state.transformMode}">+</button>
+      </div>`).join('')}</div>
+      <p class="fc-help">${state.transformMode === 'position' ? 'Move: 0.25 scene units per tap.' : state.transformMode === 'rotation' ? 'Rotate: 15° per tap.' : 'Scale: 0.1 per tap; scaling stays positive.'} Drag the viewport to orbit; these controls remain usable on touchscreens.</p>
       ${node.type === 'model' && !asset ? `<p class="fc-help">Asset reference ${esc(node.assetId)} is unresolved. The scene keeps this reference; restore or re-import that asset to load it.</p>` : ''}`;
   }
 
@@ -571,13 +609,56 @@ import { loadModelAsset } from './scene-builder-core.js';
   }
 
   function onScenePropertyChange(event) {
-    const input = event.target.closest('[data-node-name]');
-    if (!input) return;
-    const node = state.sceneDocument?.nodes.find((item) => item.id === input.dataset.nodeName);
-    const object = state.sceneNodes.get(input.dataset.nodeName);
-    if (!node || !object) return;
-    node.name = input.value.trim() || node.name;
-    object.name = node.name;
+    const nameInput = event.target.closest('[data-node-name]');
+    if (nameInput) {
+      const node = state.sceneDocument?.nodes.find((item) => item.id === nameInput.dataset.nodeName);
+      const object = state.sceneNodes.get(nameInput.dataset.nodeName);
+      if (!node || !object) return;
+      node.name = nameInput.value.trim() || node.name;
+      object.name = node.name;
+      if (saveSceneState()) renderSceneBuilder();
+      return;
+    }
+
+    const transformInput = event.target.closest('[data-node-transform]');
+    if (!transformInput) return;
+    const nodeId = transformInput.dataset.nodeTransform;
+    const key = transformInput.dataset.transform;
+    let value = Number(transformInput.value);
+    if (key === 'rotation') value *= Math.PI / 180;
+    if (!setSceneNodeTransform(state.sceneDocument, nodeId, key, transformInput.dataset.axis, value)) {
+      setStatus('Enter a finite transform value; scale must be greater than zero.', true);
+      renderSceneBuilder();
+      return;
+    }
+    const node = state.sceneDocument.nodes.find((item) => item.id === nodeId);
+    const object = state.sceneNodes.get(nodeId);
+    if (object && node) {
+      object.position.fromArray(node.position);
+      object.rotation.set(...node.rotation);
+      object.scale.fromArray(node.scale);
+    }
+    saveSceneState();
+  }
+
+  function onScenePropertiesClick(event) {
+    const modeButton = event.target.closest('[data-transform-mode]');
+    if (modeButton) {
+      state.transformMode = modeButton.dataset.transformMode;
+      renderSceneProperties();
+      return;
+    }
+    const stepButton = event.target.closest('[data-transform-step]');
+    if (!stepButton || !state.sceneDocument) return;
+    const node = state.sceneDocument.nodes.find((item) => item.id === state.selectedNodeId);
+    if (!node) return;
+    stepSceneNodeTransform(state.sceneDocument, node.id, stepButton.dataset.transformStep, stepButton.dataset.axis, Number(stepButton.dataset.direction));
+    const object = state.sceneNodes.get(node.id);
+    if (object) {
+      object.position.fromArray(node.position);
+      object.rotation.set(...node.rotation);
+      object.scale.fromArray(node.scale);
+    }
     if (saveSceneState()) renderSceneBuilder();
   }
 
@@ -679,6 +760,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     $('fcSceneAddGroup')?.addEventListener('click', addSceneGroup);
     $('fcSceneHierarchy')?.addEventListener('click', onSceneHierarchyClick);
     $('fcSceneProperties')?.addEventListener('change', onScenePropertyChange);
+    $('fcSceneProperties')?.addEventListener('click', onScenePropertiesClick);
     $('fc3dCanvas')?.addEventListener('click', onViewportSelect);
     $('fcSceneSelect')?.addEventListener('change', (event) => {
       const selected = state.productionScenes?.listScenes().find((scene) => scene.id === event.target.value);

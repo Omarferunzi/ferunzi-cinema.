@@ -10,6 +10,8 @@ import {
   normalizeSceneCollection,
   normalizeSceneDocument,
   setSceneNodeVisibility,
+  setSceneNodeTransform,
+  stepSceneNodeTransform,
   serializeSceneDocument,
   validateSceneDocument
 } from '../scene-document.js';
@@ -103,4 +105,24 @@ test('scene hierarchy operations preserve asset references and update only node 
   const removed = deleteSceneSubtree(scene, 'group');
   assert.deepEqual(new Set(removed.map((node) => node.id)), new Set(['group', 'model', 'second-model']));
   assert.ok(scene.nodes.some((node) => node.id === 'group-copy'));
+});
+
+test('touch transform steps and direct values update stable node transforms safely', () => {
+  const scene = createSceneDocument({ id: 'scene-transform' });
+  addSceneNode(scene, {
+    id: 'node', type: 'group', name: 'Subject', parentId: null, assetId: null,
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, order: 0
+  });
+
+  assert.equal(stepSceneNodeTransform(scene, 'node', 'position', 'x', 1), true);
+  assert.equal(stepSceneNodeTransform(scene, 'node', 'rotation', 'y', -1), true);
+  assert.equal(stepSceneNodeTransform(scene, 'node', 'scale', 'z', -1), true);
+  assert.deepEqual(scene.nodes[0].position, [0.25, 0, 0]);
+  assert.ok(Math.abs(scene.nodes[0].rotation[1] + Math.PI / 12) < 1e-10);
+  assert.equal(scene.nodes[0].scale[2], 0.9);
+  assert.equal(setSceneNodeTransform(scene, 'node', 'position', 'z', 3.5), true);
+  assert.equal(setSceneNodeTransform(scene, 'node', 'scale', 'x', 0), false);
+  assert.equal(setSceneNodeTransform(scene, 'node', 'position', 'x', Infinity), false);
+  assert.equal(scene.nodes[0].position[2], 3.5);
+  assert.equal(scene.nodes[0].scale[0], 1);
 });
