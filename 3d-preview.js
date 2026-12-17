@@ -1,7 +1,10 @@
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
+import { clone as cloneSkeleton } from './vendor/utils/SkeletonUtils.js';
 import { fitModelToPreview } from './3d-preview-fit.js';
+import { createSceneDocument } from './scene-document.js';
+import { loadModelAsset } from './scene-builder-core.js';
 
 (() => {
   'use strict';
@@ -19,7 +22,13 @@ import { fitModelToPreview } from './3d-preview-fit.js';
     fill: null,
     resizeObserver: null,
     assets: [],
-    objectUrl: '',
+    sceneRoot: null,
+    sceneNodes: new Map(),
+    modelCache: new Map(),
+    sceneDocument: null,
+    selectedNodeId: '',
+    productionScenes: null,
+    sceneLoadToken: 0,
     animationFrame: 0
   };
 
@@ -70,6 +79,10 @@ import { fitModelToPreview } from './3d-preview-fit.js';
 
     state.scene = new THREE.Scene();
     state.scene.background = new THREE.Color(0x101827);
+    state.sceneRoot = new THREE.Group();
+    state.sceneRoot.name = 'Ferunzi scene builder';
+    state.sceneRoot.visible = false;
+    state.scene.add(state.sceneRoot);
     state.camera = new THREE.PerspectiveCamera(42, 1, 0.01, 1000);
     state.camera.position.set(8, 6, 10);
 
@@ -153,6 +166,7 @@ import { fitModelToPreview } from './3d-preview-fit.js';
         const name = String(asset.name || '').toLowerCase();
         return asset.kind === '3d' || /\.(glb|gltf)$/i.test(name);
       });
+      refreshSceneBuilder();
       if (!state.assets.length) {
         select.innerHTML = '<option value="">No GLB/glTF assets imported</option>';
         loadButton.disabled = true;
@@ -187,10 +201,14 @@ import { fitModelToPreview } from './3d-preview-fit.js';
     try {
       const file = await window.FerunziAssets.getFile(asset.id);
       if (!file?.blob) throw new Error('The selected asset blob could not be retrieved.');
-      if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
-      state.objectUrl = URL.createObjectURL(file.blob);
+      const objectUrl = URL.createObjectURL(file.blob);
       const loader = new GLTFLoader();
-      const result = await loader.loadAsync(state.objectUrl);
+      let result;
+      try {
+        result = await loader.loadAsync(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
 
       if (state.model) {
         state.scene.remove(state.model);
@@ -207,12 +225,202 @@ import { fitModelToPreview } from './3d-preview-fit.js';
           node.receiveShadow = true;
         }
       });
+      state.model.visible = true;
+      if (state.sceneRoot) state.sceneRoot.visible = false;
       fitCameraToObject(state.model);
       setStatus(`Loaded ${asset.name}. Drag to orbit; pinch or scroll to zoom.`);
     } catch (error) {
       console.error(error);
       setStatus(`Could not load ${asset.name}. The file may be a glTF with external resources or an unsupported model.`, true);
     }
+  }
+
+  function findAsset(assetId) {
+    return state.assets.find((asset) => asset.id === assetId);
+  }
+
+  async function getCachedModel(assetId) {
+    let entry = state.modelCache.get(assetId);
+    if (!entry) {
+      entry = { refs: 0, scene: null, promise: null };
+      entry.promise = loadModelAsset(assetId, window.FerunziAssets, async (blob) => {
+        const url = URL.createObjectURL(blob);
+        try {
+          const result = await new GLTFLoader().loadAsync(url);
+          const loadedScene = result.scene || result.scenes?.[0];
+          if (!loadedScene) throw new Error('The file did not contain a renderable scene.');
+          return loadedScene;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }).then((model) => {
+        entry.scene = model;
+        return model;
+      }).catch((error) => {
+        state.modelCache.delete(assetId);
+        throw error;
+      });
+      state.modelCache.set(assetId, entry);
+    }
+    await entry.promise;
+    return entry;
+  }
+
+  function releaseModelReference(assetId) {
+    const entry = state.modelCache.get(assetId);
+    if (!entry) return;
+    entry.refs = Math.max(0, entry.refs - 1);
+    if (entry.refs === 0 && entry.scene) {
+      disposeObject(entry.scene);
+      state.modelCache.delete(assetId);
+    }
+  }
+
+  function clearSceneObjects() {
+    for (const [nodeId, object] of state.sceneNodes) {
+      const node = state.sceneDocument?.nodes.find((item) => item.id === nodeId);
+      if (node?.type === 'model') releaseModelReference(node.assetId);
+      state.sceneRoot.remove(object);
+    }
+    state.sceneNodes.clear();
+    for (const child of [...state.sceneRoot.children]) state.sceneRoot.remove(child);
+  }
+
+  async function renderSceneDocument(sceneDocument) {
+    if (!state.sceneRoot) return;
+    const token = ++state.sceneLoadToken;
+    clearSceneObjects();
+    state.sceneDocument = sceneDocument;
+    state.selectedNodeId = '';
+    if (!sceneDocument) {
+      state.sceneRoot.visible = false;
+      if (state.model) state.model.visible = true;
+      renderSceneBuilder();
+      return;
+    }
+
+    state.sceneRoot.visible = true;
+    if (state.model) state.model.visible = false;
+    for (const node of sceneDocument.nodes) {
+      const object = new THREE.Group();
+      object.name = node.name;
+      object.position.fromArray(node.position);
+      object.rotation.set(...node.rotation);
+      object.scale.fromArray(node.scale);
+      object.visible = node.visible;
+      object.userData.sceneNodeId = node.id;
+      state.sceneNodes.set(node.id, object);
+    }
+    for (const node of sceneDocument.nodes) {
+      const object = state.sceneNodes.get(node.id);
+      const parent = node.parentId ? state.sceneNodes.get(node.parentId) : null;
+      (parent || state.sceneRoot).add(object);
+    }
+
+    let loaded = 0;
+    let unresolved = 0;
+    for (const node of sceneDocument.nodes) {
+      if (token !== state.sceneLoadToken) return;
+      if (node.type !== 'model') continue;
+      const object = state.sceneNodes.get(node.id);
+      if (!findAsset(node.assetId)) {
+        unresolved++;
+        continue;
+      }
+      try {
+        const entry = await getCachedModel(node.assetId);
+        if (token !== state.sceneLoadToken) {
+          if (entry.refs === 0 && entry.scene) {
+            disposeObject(entry.scene);
+            state.modelCache.delete(node.assetId);
+          }
+          return;
+        }
+        entry.refs++;
+        object.add(cloneSkeleton(entry.scene));
+        loaded++;
+      } catch (error) {
+        console.warn(`Could not load scene model ${node.name}.`, error);
+        unresolved++;
+      }
+    }
+    if (token !== state.sceneLoadToken) return;
+    renderSceneBuilder();
+    setStatus(
+      `${loaded} scene model${loaded === 1 ? '' : 's'} loaded${unresolved ? `; ${unresolved} unresolved model reference${unresolved === 1 ? '' : 's'}` : ''}.`,
+      unresolved > 0
+    );
+  }
+
+  function renderSceneBuilder() {
+    const sceneSelect = $('fcSceneSelect');
+    const assetSelect = $('fcSceneAssetSelect');
+    const shotSelect = $('fcSceneShotSelect');
+    const hierarchy = $('fcSceneHierarchy');
+    const api = state.productionScenes;
+    if (!sceneSelect || !assetSelect || !shotSelect || !hierarchy) return;
+
+    const scenes = api ? api.listScenes() : [];
+    const shots = api ? api.listShots() : [];
+    const sceneId = state.sceneDocument?.id || '';
+    sceneSelect.innerHTML = scenes.length
+      ? scenes.map((scene) => `<option value="${esc(scene.id)}"${scene.id === sceneId ? ' selected' : ''}>${esc(scene.title)}</option>`).join('')
+      : '<option value="">No scenes yet</option>';
+    assetSelect.innerHTML = state.assets.length
+      ? state.assets.map((asset) => `<option value="${esc(asset.id)}">${esc(asset.name)}</option>`).join('')
+      : '<option value="">No GLB/glTF assets imported</option>';
+    $('fcSceneAddModel').disabled = !sceneId || !state.assets.length;
+    $('fcSceneShow').disabled = !sceneId;
+    shotSelect.innerHTML = `<option value="">No shot linked</option>${shots.map((shot) => `<option value="${esc(shot.id)}"${shot.id === state.sceneDocument?.shotId ? ' selected' : ''}>${esc(shot.label || 'Untitled shot')}</option>`).join('')}`;
+    if (!sceneId) {
+      hierarchy.innerHTML = '<p class="fc-empty">Create a scene to begin.</p>';
+      return;
+    }
+    hierarchy.innerHTML = state.sceneDocument.nodes.length
+      ? state.sceneDocument.nodes.map((node) => `<div class="fc-scene-node${node.id === state.selectedNodeId ? ' selected' : ''}" role="treeitem"><button type="button" data-scene-select="${esc(node.id)}">${esc(node.name)}${node.type === 'model' && !findAsset(node.assetId) ? ' · missing asset' : ''}</button></div>`).join('')
+      : '<p class="fc-empty">This scene has no objects yet.</p>';
+  }
+
+  function refreshSceneBuilder() {
+    if (!window.FerunziProductionScenes) return;
+    state.productionScenes = window.FerunziProductionScenes;
+    const scenes = state.productionScenes.listScenes();
+    const currentId = state.sceneDocument?.id;
+    const selected = scenes.find((scene) => scene.id === currentId) || scenes[0] || null;
+    renderSceneBuilder();
+    if (selected?.id !== currentId) renderSceneDocument(selected);
+    else if (!selected && state.sceneDocument) renderSceneDocument(null);
+  }
+
+  function createScene() {
+    if (!state.productionScenes) return setStatus('Open Film Workspace first to initialize local scene storage.', true);
+    const scene = createSceneDocument({ title: `Scene ${state.productionScenes.listScenes().length + 1}` });
+    if (!state.productionScenes.saveScene(scene)) return;
+    renderSceneDocument(scene);
+  }
+
+  async function addSceneModel() {
+    const assetId = $('fcSceneAssetSelect')?.value;
+    if (!assetId || !state.productionScenes) return;
+    const asset = findAsset(assetId);
+    if (!asset) return setStatus('The selected model is no longer in the local asset library.', true);
+    const scene = state.sceneDocument || createSceneDocument();
+    const nodes = [...scene.nodes, {
+      id: crypto.randomUUID(),
+      type: 'model',
+      name: asset.name,
+      assetId: asset.id,
+      parentId: null,
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      order: scene.nodes.length
+    }];
+    scene.nodes = nodes;
+    scene.updatedAt = new Date().toISOString();
+    if (!state.productionScenes.saveScene(scene)) return;
+    await renderSceneDocument(scene);
   }
 
   function setCameraPreset(preset) {
@@ -248,7 +456,23 @@ import { fitModelToPreview } from './3d-preview-fit.js';
 
   function bindEvents() {
     $('fc3dLoad')?.addEventListener('click', loadSelectedModel);
-    window.addEventListener('ferunzi:assets-changed', refreshAssets);
+    $('fcSceneNew')?.addEventListener('click', createScene);
+    $('fcSceneAddModel')?.addEventListener('click', addSceneModel);
+    $('fcSceneSelect')?.addEventListener('change', (event) => {
+      const selected = state.productionScenes?.listScenes().find((scene) => scene.id === event.target.value);
+      renderSceneDocument(selected || null);
+    });
+    $('fcSceneShow')?.addEventListener('click', () => renderSceneDocument(state.sceneDocument));
+    window.addEventListener('ferunzi:production-scenes-ready', refreshSceneBuilder);
+    window.addEventListener('ferunzi:production-project-changed', () => {
+      renderSceneDocument(null);
+      state.selectedNodeId = '';
+      refreshSceneBuilder();
+    });
+    window.addEventListener('ferunzi:assets-changed', async () => {
+      await refreshAssets();
+      if (state.sceneDocument) await renderSceneDocument(state.sceneDocument);
+    });
     document.querySelectorAll('[data-camera-preset]').forEach((button) => {
       button.addEventListener('click', () => setCameraPreset(button.dataset.cameraPreset));
     });
@@ -256,6 +480,7 @@ import { fitModelToPreview } from './3d-preview-fit.js';
     window.addEventListener('ferunzi:view-changed', (event) => {
       if (event.detail?.name === '3d') {
         refreshAssets();
+        refreshSceneBuilder();
         requestAnimationFrame(resizeRenderer);
       }
     });

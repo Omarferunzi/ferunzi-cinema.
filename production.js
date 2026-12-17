@@ -208,10 +208,12 @@
     $('productionProject').addEventListener('change', (event) => {
       state.projectId = event.target.value;
       ensureWorkspace(); render();
+      window.dispatchEvent(new CustomEvent('ferunzi:production-project-changed', { detail: { projectId: state.projectId } }));
     });
     $('productionExport').addEventListener('click', exportWorkspace);
     $('productionImport').addEventListener('change', importWorkspace);
     refreshProjectOptions(); render();
+    window.dispatchEvent(new CustomEvent('ferunzi:production-project-changed', { detail: { projectId: state.projectId } }));
     return true;
   }
 

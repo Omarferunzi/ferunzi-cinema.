@@ -1,4 +1,4 @@
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `ferunzi-cinema-pwa:${SCOPE}::`;
 const CACHE_NAME = `${CACHE_PREFIX}v${CACHE_VERSION}`;
@@ -16,6 +16,8 @@ const APP_SHELL = [
   './workspace-asset-refresh.js',
   './3d-preview.js',
   './3d-preview-fit.js',
+  './scene-document.js',
+  './scene-builder-core.js',
   './vendor/three.module.js',
   './vendor/three.core.js',
   './vendor/GLTFLoader.js',

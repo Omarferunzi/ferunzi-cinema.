@@ -46,6 +46,27 @@
       <div class="toolbar">
         <div><p class="eyebrow">Local GLB/glTF preview</p><h2 id="3dHeading">3D production</h2></div>
       </div>
+      <section class="fc-card fc-scene-editor" aria-labelledby="fcSceneHeading">
+        <div class="fc-section-heading"><div><h3 id="fcSceneHeading">Scene builder</h3><p class="fc-help">Scenes and transforms are saved with the current Film Workspace project. Model files stay in the existing local asset library.</p></div></div>
+        <div class="fc-scene-toolbar">
+          <label class="fc-field">Scene<select id="fcSceneSelect" aria-label="Select scene"><option value="">No scenes yet</option></select></label>
+          <button type="button" id="fcSceneNew" class="fc-primary">New scene</button>
+          <button type="button" id="fcSceneShow">Show scene</button>
+          <label class="fc-field">Add model<select id="fcSceneAssetSelect"><option value="">No GLB/glTF assets imported</option></select></label>
+          <button type="button" id="fcSceneAddModel" class="fc-primary" disabled>Add model</button>
+          <label class="fc-field">Storyboard shot<select id="fcSceneShotSelect"><option value="">No shot linked</option></select></label>
+        </div>
+        <div class="fc-scene-layout">
+          <section class="fc-card fc-scene-hierarchy" aria-labelledby="fcHierarchyHeading">
+            <h4 id="fcHierarchyHeading">Scene hierarchy</h4>
+            <div id="fcSceneHierarchy" role="tree" aria-label="Scene objects"><p class="fc-empty">Create a scene to begin.</p></div>
+          </section>
+          <section class="fc-card fc-scene-properties" aria-labelledby="fcPropertiesHeading">
+            <h4 id="fcPropertiesHeading">Object properties</h4>
+            <div id="fcSceneProperties"><p class="fc-help">Select a scene object to edit its properties.</p></div>
+          </section>
+        </div>
+      </section>
       <div class="fc-3d-layout">
         <div class="fc-card fc-3d-stage">
           <canvas id="fc3dCanvas" aria-label="Interactive 3D model preview"></canvas>

@@ -61,6 +61,37 @@
     return records;
   }
 
+  async function getAssetMetadata() {
+    const tx = state.db.transaction(ASSET_STORE, 'readonly');
+    const done = transactionDone(tx);
+    const records = await new Promise((resolve, reject) => {
+      const metadata = [];
+      const request = tx.objectStore(ASSET_STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(metadata); return; }
+        const { blob, ...record } = cursor.value;
+        metadata.push(record);
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error || new Error('Could not list local asset metadata.'));
+    });
+    await done;
+    return records;
+  }
+
+  async function getAssetFile(id) {
+    const tx = state.db.transaction(ASSET_STORE, 'readonly');
+    const done = transactionDone(tx);
+    const record = await new Promise((resolve, reject) => {
+      const request = tx.objectStore(ASSET_STORE).get(id);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error || new Error('Could not retrieve the local asset.'));
+    });
+    await done;
+    return record ? { name: record.name, type: record.type, blob: record.blob } : null;
+  }
+
   async function saveAsset(record) {
     const tx = state.db.transaction(ASSET_STORE, 'readwrite');
     const done = transactionDone(tx);
@@ -158,7 +189,7 @@
   }
 
   async function refreshAssets() {
-    state.assets = (await getAllAssets()).sort((a, b) => b.addedAt - a.addedAt);
+    state.assets = (await getAssetMetadata()).sort((a, b) => b.addedAt - a.addedAt);
     renderAssets();
     window.dispatchEvent(new CustomEvent('ferunzi:assets-changed'));
   }
@@ -411,8 +442,8 @@
 
   // Stable, read-only hooks for a future local 3D module. Unreal integration will use an explicit export/import format.
   window.FerunziAssets = Object.freeze({
-    async list() { if (!state.db) return []; return (await getAllAssets()).map(({ blob, ...metadata }) => metadata); },
-    async getFile(id) { if (!state.db) return null; const record = (await getAllAssets()).find(asset => asset.id === id); return record ? { name: record.name, type: record.type, blob: record.blob } : null; }
+    async list() { if (!state.db) return []; return getAssetMetadata(); },
+    async getFile(id) { if (!state.db) return null; return getAssetFile(id); }
   });
 
   document.addEventListener('DOMContentLoaded', init);
