@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {
   createSceneDocument,
   deserializeSceneDocument,
+  addSceneNode,
+  deleteSceneSubtree,
+  duplicateSceneSubtree,
+  moveSceneNode,
   normalizeSceneCollection,
   normalizeSceneDocument,
+  setSceneNodeVisibility,
   serializeSceneDocument,
   validateSceneDocument
 } from '../scene-document.js';
@@ -67,4 +72,35 @@ test('scene validation rejects duplicate IDs, missing parents, cycles and invali
   assert.ok(result.errors.some((error) => error.includes('invalid position')));
   assert.ok(result.errors.some((error) => error.includes('needs an asset ID')));
   assert.throws(() => serializeSceneDocument(scene), /Invalid scene document/);
+});
+
+test('scene hierarchy operations preserve asset references and update only node metadata', () => {
+  const scene = createSceneDocument({ id: 'scene-ops' });
+  addSceneNode(scene, {
+    id: 'group', type: 'group', name: 'Set', parentId: null, assetId: null,
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, order: 0
+  });
+  addSceneNode(scene, {
+    id: 'model', type: 'model', name: 'Chair', parentId: 'group', assetId: 'asset-chair',
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, order: 0
+  });
+  addSceneNode(scene, {
+    id: 'second-model', type: 'model', name: 'Lamp', parentId: 'group', assetId: 'asset-lamp',
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, order: 1
+  });
+
+  const duplicateIds = ['group-copy', 'model-copy', 'second-model-copy'];
+  let nextId = 0;
+  const duplicate = duplicateSceneSubtree(scene, 'group', () => duplicateIds[nextId++]);
+  assert.equal(duplicate.length, 3);
+  assert.equal(duplicate[1].assetId, 'asset-chair');
+  assert.equal(duplicate[1].parentId, 'group-copy');
+  assert.equal(moveSceneNode(scene, 'second-model', -1), true);
+  assert.equal(scene.nodes.find((node) => node.id === 'second-model').order, 0);
+  assert.equal(setSceneNodeVisibility(scene, 'model', false), true);
+  assert.equal(scene.nodes.find((node) => node.id === 'model').visible, false);
+
+  const removed = deleteSceneSubtree(scene, 'group');
+  assert.deepEqual(new Set(removed.map((node) => node.id)), new Set(['group', 'model', 'second-model']));
+  assert.ok(scene.nodes.some((node) => node.id === 'group-copy'));
 });

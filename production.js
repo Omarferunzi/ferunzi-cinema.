@@ -97,7 +97,7 @@
     return base;
   }
 
-  function ensureWorkspace(projectId = state.projectId) {
+  function ensureWorkspace(projectId = state.projectId || 'local-draft') {
     if (!state.store.workspaces[projectId]) state.store.workspaces[projectId] = newWorkspace();
     else state.store.workspaces[projectId] = normalizeWorkspace(state.store.workspaces[projectId]);
     return state.store.workspaces[projectId];

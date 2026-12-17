@@ -141,3 +141,74 @@ export function deserializeSceneDocument(serialized) {
   if (!result.valid) throw new TypeError(`Invalid scene document: ${result.errors.join(' ')}`);
   return normalizeSceneDocument(parsed);
 }
+
+export function addSceneNode(scene, node) {
+  if (!isRecord(scene) || !Array.isArray(scene.nodes)) throw new TypeError('A normalized scene document is required.');
+  if (!isRecord(node) || typeof node.id !== 'string' || scene.nodes.some((item) => item.id === node.id)) {
+    throw new TypeError('A scene node with a unique ID is required.');
+  }
+  const normalized = normalizeSceneDocument({ ...createSceneDocument(), nodes: [node] }).nodes[0];
+  scene.nodes.push(normalized);
+  return normalized;
+}
+
+export function duplicateSceneSubtree(scene, nodeId, createId = makeId) {
+  const source = scene.nodes.find((node) => node.id === nodeId);
+  if (!source) return [];
+  const descendants = [];
+  const collect = (node, visited = new Set()) => {
+    if (visited.has(node.id)) return;
+    visited.add(node.id);
+    descendants.push(node);
+    for (const child of scene.nodes.filter((item) => item.parentId === node.id)) collect(child, visited);
+  };
+  collect(source);
+  const idMap = new Map(descendants.map((node) => [node.id, createId()]));
+  const copies = descendants.map((node) => ({
+    ...node,
+    id: idMap.get(node.id),
+    name: node === source ? `${node.name} copy` : node.name,
+    parentId: node === source ? node.parentId : idMap.get(node.parentId),
+    position: node === source ? [node.position[0] + 1, ...node.position.slice(1)] : [...node.position],
+    rotation: [...node.rotation],
+    scale: [...node.scale],
+    order: node === source ? node.order + 1 : node.order
+  }));
+  scene.nodes.push(...copies);
+  return copies;
+}
+
+export function deleteSceneSubtree(scene, nodeId) {
+  const removedIds = new Set([nodeId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of scene.nodes) {
+      if (node.parentId && removedIds.has(node.parentId) && !removedIds.has(node.id)) {
+        removedIds.add(node.id);
+        changed = true;
+      }
+    }
+  }
+  const removed = scene.nodes.filter((node) => removedIds.has(node.id));
+  scene.nodes = scene.nodes.filter((node) => !removedIds.has(node.id));
+  return removed;
+}
+
+export function moveSceneNode(scene, nodeId, direction) {
+  const node = scene.nodes.find((item) => item.id === nodeId);
+  if (!node || ![-1, 1].includes(direction)) return false;
+  const siblings = scene.nodes.filter((item) => item.parentId === node.parentId).sort((a, b) => a.order - b.order);
+  const index = siblings.findIndex((item) => item.id === nodeId);
+  const other = siblings[index + direction];
+  if (!other) return false;
+  [node.order, other.order] = [other.order, node.order];
+  return true;
+}
+
+export function setSceneNodeVisibility(scene, nodeId, visible) {
+  const node = scene.nodes.find((item) => item.id === nodeId);
+  if (!node) return false;
+  node.visible = visible === true;
+  return true;
+}

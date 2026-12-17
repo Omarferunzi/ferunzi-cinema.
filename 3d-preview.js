@@ -3,7 +3,14 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { clone as cloneSkeleton } from './vendor/utils/SkeletonUtils.js';
 import { fitModelToPreview } from './3d-preview-fit.js';
-import { createSceneDocument } from './scene-document.js';
+import {
+  addSceneNode,
+  createSceneDocument,
+  deleteSceneSubtree,
+  duplicateSceneSubtree,
+  moveSceneNode as reorderSceneNode,
+  setSceneNodeVisibility
+} from './scene-document.js';
 import { loadModelAsset } from './scene-builder-core.js';
 
 (() => {
@@ -25,7 +32,10 @@ import { loadModelAsset } from './scene-builder-core.js';
     sceneRoot: null,
     sceneNodes: new Map(),
     modelCache: new Map(),
+    selectionHelper: null,
     sceneDocument: null,
+    renderedSceneDocument: null,
+    renderedSceneId: '',
     selectedNodeId: '',
     productionScenes: null,
     sceneLoadToken: 0,
@@ -75,7 +85,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     state.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     state.renderer.toneMappingExposure = 1;
     state.renderer.shadowMap.enabled = true;
-    state.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    state.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     state.scene = new THREE.Scene();
     state.scene.background = new THREE.Color(0x101827);
@@ -242,7 +252,7 @@ import { loadModelAsset } from './scene-builder-core.js';
   async function getCachedModel(assetId) {
     let entry = state.modelCache.get(assetId);
     if (!entry) {
-      entry = { refs: 0, scene: null, promise: null };
+      entry = { refs: 0, pending: 0, scene: null, promise: null };
       entry.promise = loadModelAsset(assetId, window.FerunziAssets, async (blob) => {
         const url = URL.createObjectURL(blob);
         try {
@@ -262,23 +272,33 @@ import { loadModelAsset } from './scene-builder-core.js';
       });
       state.modelCache.set(assetId, entry);
     }
-    await entry.promise;
+    entry.pending++;
+    try {
+      await entry.promise;
+    } catch (error) {
+      entry.pending--;
+      throw error;
+    }
     return entry;
+  }
+
+  function disposeCachedModelIfUnused(assetId, entry) {
+    if (entry.refs === 0 && entry.pending === 0 && entry.scene) {
+      disposeObject(entry.scene);
+      state.modelCache.delete(assetId);
+    }
   }
 
   function releaseModelReference(assetId) {
     const entry = state.modelCache.get(assetId);
     if (!entry) return;
     entry.refs = Math.max(0, entry.refs - 1);
-    if (entry.refs === 0 && entry.scene) {
-      disposeObject(entry.scene);
-      state.modelCache.delete(assetId);
-    }
+    disposeCachedModelIfUnused(assetId, entry);
   }
 
   function clearSceneObjects() {
     for (const [nodeId, object] of state.sceneNodes) {
-      const node = state.sceneDocument?.nodes.find((item) => item.id === nodeId);
+      const node = state.renderedSceneDocument?.nodes.find((item) => item.id === nodeId);
       if (node?.type === 'model') releaseModelReference(node.assetId);
       state.sceneRoot.remove(object);
     }
@@ -287,10 +307,32 @@ import { loadModelAsset } from './scene-builder-core.js';
   }
 
   async function renderSceneDocument(sceneDocument) {
+    if (!sceneDocument) {
+      state.sceneLoadToken++;
+      if (state.sceneRoot) {
+        clearSceneObjects();
+        state.sceneRoot.visible = false;
+      }
+      state.renderedSceneDocument = null;
+      state.renderedSceneId = '';
+      state.sceneDocument = null;
+      state.selectedNodeId = '';
+      if (state.model) state.model.visible = true;
+      renderSceneBuilder();
+      return;
+    }
+    if (!$('3dView')?.classList.contains('active')) {
+      state.sceneDocument = sceneDocument;
+      renderSceneBuilder();
+      return;
+    }
+    initRenderer();
     if (!state.sceneRoot) return;
     const token = ++state.sceneLoadToken;
     clearSceneObjects();
     state.sceneDocument = sceneDocument;
+    state.renderedSceneDocument = sceneDocument;
+    state.renderedSceneId = sceneDocument.id;
     state.selectedNodeId = '';
     if (!sceneDocument) {
       state.sceneRoot.visible = false;
@@ -330,12 +372,11 @@ import { loadModelAsset } from './scene-builder-core.js';
       try {
         const entry = await getCachedModel(node.assetId);
         if (token !== state.sceneLoadToken) {
-          if (entry.refs === 0 && entry.scene) {
-            disposeObject(entry.scene);
-            state.modelCache.delete(node.assetId);
-          }
+          entry.pending--;
+          disposeCachedModelIfUnused(node.assetId, entry);
           return;
         }
+        entry.pending--;
         entry.refs++;
         object.add(cloneSkeleton(entry.scene));
         loaded++;
@@ -370,15 +411,192 @@ import { loadModelAsset } from './scene-builder-core.js';
       ? state.assets.map((asset) => `<option value="${esc(asset.id)}">${esc(asset.name)}</option>`).join('')
       : '<option value="">No GLB/glTF assets imported</option>';
     $('fcSceneAddModel').disabled = !sceneId || !state.assets.length;
+    $('fcSceneAddGroup').disabled = !sceneId;
     $('fcSceneShow').disabled = !sceneId;
     shotSelect.innerHTML = `<option value="">No shot linked</option>${shots.map((shot) => `<option value="${esc(shot.id)}"${shot.id === state.sceneDocument?.shotId ? ' selected' : ''}>${esc(shot.label || 'Untitled shot')}</option>`).join('')}`;
     if (!sceneId) {
       hierarchy.innerHTML = '<p class="fc-empty">Create a scene to begin.</p>';
+      $('fcSceneProperties').innerHTML = '<p class="fc-help">Select a scene object to edit its properties.</p>';
       return;
     }
-    hierarchy.innerHTML = state.sceneDocument.nodes.length
-      ? state.sceneDocument.nodes.map((node) => `<div class="fc-scene-node${node.id === state.selectedNodeId ? ' selected' : ''}" role="treeitem"><button type="button" data-scene-select="${esc(node.id)}">${esc(node.name)}${node.type === 'model' && !findAsset(node.assetId) ? ' · missing asset' : ''}</button></div>`).join('')
-      : '<p class="fc-empty">This scene has no objects yet.</p>';
+    hierarchy.innerHTML = renderSceneHierarchy(state.sceneDocument);
+    renderSceneProperties();
+  }
+
+  function renderSceneHierarchy(scene) {
+    if (!scene.nodes.length) return '<p class="fc-empty">This scene has no objects yet.</p>';
+    const nodes = [...scene.nodes].sort((a, b) => a.order - b.order);
+    const byParent = new Map();
+    for (const node of nodes) {
+      const parentId = scene.nodes.some((candidate) => candidate.id === node.parentId) ? node.parentId : '';
+      if (!byParent.has(parentId)) byParent.set(parentId, []);
+      byParent.get(parentId).push(node);
+    }
+    const visited = new Set();
+    const rows = [];
+    const visit = (node, depth) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
+      const siblings = byParent.get(node.parentId && byParent.has(node.parentId) ? node.parentId : '') || [];
+      const index = siblings.findIndex((item) => item.id === node.id);
+      const missing = node.type === 'model' && !findAsset(node.assetId);
+      rows.push(`<div class="fc-scene-node${node.id === state.selectedNodeId ? ' selected' : ''}" role="treeitem" aria-level="${depth + 1}" aria-selected="${node.id === state.selectedNodeId}" style="margin-left:${Math.min(depth, 8) * 12}px">
+        <button type="button" data-node-select="${esc(node.id)}" aria-label="Select ${esc(node.name)}">${esc(node.name)}${missing ? ' · missing asset' : ''}</button>
+        <button type="button" data-node-visibility="${esc(node.id)}" aria-label="${node.visible ? 'Hide' : 'Show'} ${esc(node.name)}">${node.visible ? 'Hide' : 'Show'}</button>
+        <button type="button" data-node-move="${esc(node.id)}" data-direction="-1" aria-label="Move ${esc(node.name)} up"${index <= 0 ? ' disabled' : ''}>↑</button>
+        <button type="button" data-node-move="${esc(node.id)}" data-direction="1" aria-label="Move ${esc(node.name)} down"${index < 0 || index >= siblings.length - 1 ? ' disabled' : ''}>↓</button>
+        <button type="button" data-node-duplicate="${esc(node.id)}" aria-label="Duplicate ${esc(node.name)}">+</button>
+        <button type="button" data-node-delete="${esc(node.id)}" aria-label="Delete ${esc(node.name)}">×</button>
+      </div>`);
+      for (const child of byParent.get(node.id) || []) visit(child, depth + 1);
+    };
+    for (const node of byParent.get('') || []) visit(node, 0);
+    for (const node of nodes) visit(node, 0);
+    return rows.join('');
+  }
+
+  function renderSceneProperties() {
+    const target = $('fcSceneProperties');
+    const node = state.sceneDocument?.nodes.find((item) => item.id === state.selectedNodeId);
+    if (!target) return;
+    if (!node) {
+      target.innerHTML = '<p class="fc-help">Select a scene object to edit its properties.</p>';
+      return;
+    }
+    const asset = node.type === 'model' ? findAsset(node.assetId) : null;
+    target.innerHTML = `<p><strong>${esc(node.type === 'group' ? 'Group' : 'Model')}</strong>${node.type === 'model' ? ` · ${esc(asset?.name || 'Missing asset')}` : ''}</p>
+      <label class="fc-field">Name<input type="text" maxlength="120" data-node-name="${esc(node.id)}" value="${esc(node.name)}"></label>
+      ${node.type === 'model' && !asset ? `<p class="fc-help">Asset reference ${esc(node.assetId)} is unresolved. The scene keeps this reference; restore or re-import that asset to load it.</p>` : ''}`;
+  }
+
+  function saveSceneState() {
+    if (!state.sceneDocument || !state.productionScenes) return false;
+    state.sceneDocument.updatedAt = new Date().toISOString();
+    try {
+      const saved = state.productionScenes.saveScene(state.sceneDocument);
+      if (!saved) setStatus('Scene changes could not be saved.', true);
+      return saved;
+    } catch (error) {
+      console.error('Scene save failed.', error);
+      setStatus(error.message || 'Scene changes could not be saved.', true);
+      return false;
+    }
+  }
+
+  function addSceneGroup() {
+    const scene = state.sceneDocument;
+    if (!scene) return;
+    const selected = scene.nodes.find((node) => node.id === state.selectedNodeId);
+    const group = {
+      id: crypto.randomUUID(), type: 'group', name: `Group ${scene.nodes.filter((node) => node.type === 'group').length + 1}`,
+      assetId: null, parentId: selected?.parentId || null,
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true,
+      order: selected?.order ?? scene.nodes.length
+    };
+    const object = new THREE.Group();
+    object.name = group.name;
+    state.sceneNodes.set(group.id, object);
+    if (selected) {
+      const selectedObject = state.sceneNodes.get(selected.id);
+      selected.parentId = group.id;
+      object.add(selectedObject);
+      const parent = group.parentId ? state.sceneNodes.get(group.parentId) : null;
+      (parent || state.sceneRoot).add(object);
+    } else state.sceneRoot.add(object);
+    scene.nodes.push(group);
+    state.selectedNodeId = group.id;
+    if (saveSceneState()) renderSceneBuilder();
+  }
+
+  async function duplicateSceneNode(nodeId) {
+    const scene = state.sceneDocument;
+    if (!scene) return;
+    const source = scene.nodes.find((node) => node.id === nodeId);
+    if (!source) return;
+    const copies = duplicateSceneSubtree(scene, nodeId, () => crypto.randomUUID());
+    if (!copies.length) return;
+    if (!saveSceneState()) {
+      const copyIds = new Set(copies.map((node) => node.id));
+      scene.nodes = scene.nodes.filter((node) => !copyIds.has(node.id));
+      return;
+    }
+    await renderSceneDocument(scene);
+    state.selectedNodeId = copies[0].id;
+    renderSceneBuilder();
+  }
+
+  function deleteSceneNode(nodeId) {
+    const scene = state.sceneDocument;
+    if (!scene) return;
+    const removedNodes = deleteSceneSubtree(scene, nodeId);
+    const removedIds = new Set(removedNodes.map((node) => node.id));
+    for (const node of removedNodes) {
+      const object = state.sceneNodes.get(node.id);
+      if (node?.type === 'model') releaseModelReference(node.assetId);
+      object?.parent?.remove(object);
+      state.sceneNodes.delete(node.id);
+    }
+    if (removedIds.has(state.selectedNodeId)) state.selectedNodeId = '';
+    if (saveSceneState()) renderSceneBuilder();
+  }
+
+  function moveSceneNode(nodeId, direction) {
+    const scene = state.sceneDocument;
+    if (!scene) return;
+    if (!reorderSceneNode(scene, nodeId, direction)) return;
+    if (saveSceneState()) renderSceneBuilder();
+  }
+
+  function onSceneHierarchyClick(event) {
+    const target = event.target.closest('button');
+    if (!target) return;
+    if (target.dataset.nodeSelect) {
+      state.selectedNodeId = target.dataset.nodeSelect;
+      renderSceneBuilder();
+    } else if (target.dataset.nodeVisibility) {
+      const node = state.sceneDocument?.nodes.find((item) => item.id === target.dataset.nodeVisibility);
+      const object = state.sceneNodes.get(target.dataset.nodeVisibility);
+      if (node && object) {
+        setSceneNodeVisibility(state.sceneDocument, node.id, !node.visible);
+        object.visible = node.visible;
+        if (saveSceneState()) renderSceneBuilder();
+      }
+    } else if (target.dataset.nodeMove) {
+      moveSceneNode(target.dataset.nodeMove, Number(target.dataset.direction));
+    } else if (target.dataset.nodeDuplicate) {
+      duplicateSceneNode(target.dataset.nodeDuplicate);
+    } else if (target.dataset.nodeDelete) {
+      deleteSceneNode(target.dataset.nodeDelete);
+    }
+  }
+
+  function onScenePropertyChange(event) {
+    const input = event.target.closest('[data-node-name]');
+    if (!input) return;
+    const node = state.sceneDocument?.nodes.find((item) => item.id === input.dataset.nodeName);
+    const object = state.sceneNodes.get(input.dataset.nodeName);
+    if (!node || !object) return;
+    node.name = input.value.trim() || node.name;
+    object.name = node.name;
+    if (saveSceneState()) renderSceneBuilder();
+  }
+
+  function onViewportSelect(event) {
+    if (!state.sceneRoot?.visible || !state.renderer || !state.camera) return;
+    const rect = $('fc3dCanvas').getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, state.camera);
+    const hit = raycaster.intersectObject(state.sceneRoot, true)[0];
+    if (!hit) return;
+    let object = hit.object;
+    while (object && !object.userData.sceneNodeId) object = object.parent;
+    if (!object) return;
+    state.selectedNodeId = object.userData.sceneNodeId;
+    renderSceneBuilder();
   }
 
   function refreshSceneBuilder() {
@@ -388,7 +606,8 @@ import { loadModelAsset } from './scene-builder-core.js';
     const currentId = state.sceneDocument?.id;
     const selected = scenes.find((scene) => scene.id === currentId) || scenes[0] || null;
     renderSceneBuilder();
-    if (selected?.id !== currentId) renderSceneDocument(selected);
+    const viewActive = $('3dView')?.classList.contains('active');
+    if (selected?.id !== state.renderedSceneId || (selected && viewActive && !state.sceneRoot?.visible)) renderSceneDocument(selected);
     else if (!selected && state.sceneDocument) renderSceneDocument(null);
   }
 
@@ -405,7 +624,7 @@ import { loadModelAsset } from './scene-builder-core.js';
     const asset = findAsset(assetId);
     if (!asset) return setStatus('The selected model is no longer in the local asset library.', true);
     const scene = state.sceneDocument || createSceneDocument();
-    const nodes = [...scene.nodes, {
+    addSceneNode(scene, {
       id: crypto.randomUUID(),
       type: 'model',
       name: asset.name,
@@ -416,8 +635,7 @@ import { loadModelAsset } from './scene-builder-core.js';
       scale: [1, 1, 1],
       visible: true,
       order: scene.nodes.length
-    }];
-    scene.nodes = nodes;
+    });
     scene.updatedAt = new Date().toISOString();
     if (!state.productionScenes.saveScene(scene)) return;
     await renderSceneDocument(scene);
@@ -458,6 +676,10 @@ import { loadModelAsset } from './scene-builder-core.js';
     $('fc3dLoad')?.addEventListener('click', loadSelectedModel);
     $('fcSceneNew')?.addEventListener('click', createScene);
     $('fcSceneAddModel')?.addEventListener('click', addSceneModel);
+    $('fcSceneAddGroup')?.addEventListener('click', addSceneGroup);
+    $('fcSceneHierarchy')?.addEventListener('click', onSceneHierarchyClick);
+    $('fcSceneProperties')?.addEventListener('change', onScenePropertyChange);
+    $('fc3dCanvas')?.addEventListener('click', onViewportSelect);
     $('fcSceneSelect')?.addEventListener('change', (event) => {
       const selected = state.productionScenes?.listScenes().find((scene) => scene.id === event.target.value);
       renderSceneDocument(selected || null);
